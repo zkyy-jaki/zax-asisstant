@@ -49,4 +49,20 @@ describe('parseUserMessage', () => {
     expect(actions).toHaveLength(1);
     expect(actions[0].type).toBe('clarify');
   });
+
+  it('rejects date-only add_schedule without time and falls back to clarify', async () => {
+    const generateJson = vi.fn().mockResolvedValue(
+      JSON.stringify({
+        actions: [{ type: 'add_schedule', title: 'Rapat', startIso: '2026-12-10' }],
+      }),
+    );
+    const actions = await parseUserMessage({
+      text: 'besok ada rapat',
+      nowIsoWib: '2026-12-09T09:00:00+07:00',
+      apiKey: 'test-key',
+      generateJson,
+    });
+    expect(actions).toHaveLength(1);
+    expect(actions[0].type).toBe('clarify');
+  });
 });

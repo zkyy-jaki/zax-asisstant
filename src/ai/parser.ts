@@ -58,6 +58,14 @@ function stripJsonFences(raw: string): string {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isIsoDateTimeWithTime(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) && !Number.isNaN(Date.parse(value));
+}
+
 function isValidBotAction(item: unknown): item is BotAction {
   if (!item || typeof item !== 'object') return false;
   const candidate = item as Record<string, unknown>;
@@ -67,19 +75,19 @@ function isValidBotAction(item: unknown): item is BotAction {
 
   switch (candidate.type) {
     case 'add_schedule':
-      return typeof candidate.title === 'string' && typeof candidate.startIso === 'string';
+      return isNonEmptyString(candidate.title) && isIsoDateTimeWithTime(candidate.startIso);
     case 'add_assignment':
     case 'add_todo':
-      return typeof candidate.title === 'string';
+      return isNonEmptyString(candidate.title);
     case 'list_items':
       return ['schedule', 'assignment', 'todo', 'all'].includes(String(candidate.target));
     case 'complete_item':
     case 'delete_schedule':
-      return typeof candidate.query === 'string';
+      return isNonEmptyString(candidate.query);
     case 'update_schedule':
-      return typeof candidate.query === 'string' && typeof candidate.newStartIso === 'string';
+      return isNonEmptyString(candidate.query) && isIsoDateTimeWithTime(candidate.newStartIso);
     case 'clarify':
-      return typeof candidate.question === 'string' && candidate.question.trim().length > 0;
+      return isNonEmptyString(candidate.question);
     default:
       return false;
   }

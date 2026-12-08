@@ -46,4 +46,22 @@ describe('createTasksService', () => {
       requestBody: { status: 'completed' },
     });
   });
+
+  it('preserves Asia/Jakarta calendar date for early-morning 00:00-06:59 WIB due dates', async () => {
+    const listTasklists = vi.fn().mockResolvedValue({ data: { items: [{ id: 'tl-1', title: 'Tugas Kuliah' }] } });
+    const insertTask = vi.fn().mockResolvedValue({ data: { id: 't-2', title: '[AI] Paper' } });
+    const svc = createTasksService({
+      tasklists: { list: listTasklists, insert: vi.fn() },
+      tasks: { insert: insertTask, list: vi.fn(), patch: vi.fn() },
+    } as any);
+
+    await svc.createTask({ listTitle: 'Tugas Kuliah', title: '[AI] Paper', dueIso: '2026-12-10T06:00:00+07:00' });
+    expect(insertTask).toHaveBeenCalledWith({
+      tasklist: 'tl-1',
+      requestBody: {
+        title: '[AI] Paper',
+        due: '2026-12-10T00:00:00.000Z',
+      },
+    });
+  });
 });

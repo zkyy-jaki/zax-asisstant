@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { describe, it, expect, vi } from 'vitest';
-import { createWebhookHandler } from '../../api/webhook';
+import handler, { createWebhookHandler } from '../../api/webhook';
 
 describe('webhook handler', () => {
   it('returns hub.challenge on valid GET verification and 403 on wrong token', async () => {
@@ -67,5 +68,63 @@ describe('webhook handler', () => {
     expect(onMessage).toHaveBeenCalledTimes(1);
     expect(sendReply).toHaveBeenCalledTimes(1);
     expect(sendReply).toHaveBeenCalledWith('628123', 'Tercatat!');
+  });
+
+  it('verifies HMAC signature from @vercel/node EventEmitter stream without JSON.stringify re-serialization', async () => {
+    const onMessage = vi.fn().mockResolvedValue('Oke!');
+    const sendReply = vi.fn().mockResolvedValue(undefined);
+    const webhook = createWebhookHandler({
+      verifyToken: 'vt-1',
+      appSecret: 'sec',
+      allowedUserPhone: '628123',
+      onMessage,
+      sendReply,
+    });
+
+    // Simulate Meta payload containing escaped forward slash `\/` that JSON.stringify would alter
+    const rawPayload =
+      '{"entry":[{"changes":[{"value":{"messages":[{"id":"m-stream","from":"628123","timestamp":"1","type":"text","text":{"body":"cek https:\\/\\/example.com"}}]}}]}]}';
+    const sig = 'sha256=' + crypto.createHmac('sha256', 'sec').update(rawPayload).digest('hex');
+
+    // Simulate @vercel/node restoreBody: EventEmitter with on('data'/'end'), no Symbol.asyncIterator, and parsed body getter
+    const req = new EventEmitter() as any;
+    req.method = 'POST';
+    req.headers = { 'x-hub-signature-256': sig };
+    req.body = JSON.parse(rawPayload);
+    const origOn = req.on.bind(req);
+    req.on = (event: string, listener: (...args: any[]) => void) => {
+      origOn(event, listener);
+      if (event === 'end') {
+        queueMicrotask(() => {
+          req.emit('data', Buffer.from(rawPayload, 'utf8'));
+          req.emit('end');
+        });
+      }
+      return req;
+    };
+
+    const res = { status: vi.fn().mockReturnThis(), send: vi.fn() };
+    await webhook(req, res as any);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    expect(sendReply).toHaveBeenCalledWith('628123', 'Oke!');
+  });
+
+  it('handles GET webhook verification using only META_VERIFY_TOKEN without requiring all 9 env vars', async () => {
+    const prev = process.env.META_VERIFY_TOKEN;
+    process.env.META_VERIFY_TOKEN = 'only-verify-token';
+    try {
+      const res = { status: vi.fn().mockReturnThis(), send: vi.fn() };
+      await handler(
+        { method: 'GET', query: { 'hub.mode': 'subscribe', 'hub.verify_token': 'only-verify-token', 'hub.challenge': '4242' } } as any,
+        res as any,
+      );
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.send).toHaveBeenCalledWith('4242');
+    } finally {
+      if (prev === undefined) delete process.env.META_VERIFY_TOKEN;
+      else process.env.META_VERIFY_TOKEN = prev;
+    }
   });
 });

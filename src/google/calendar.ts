@@ -83,10 +83,18 @@ export function createCalendarService(authOrClient: Auth.OAuth2Client | Calendar
     });
 
     const items = response.data.items ?? [];
-    const match = items.find(
-      (item) => typeof item?.summary === 'string' && item.summary.toLowerCase().includes(normalizedQuery),
+    const matches = items.filter(
+      (item) => typeof item?.summary === 'string' && item.summary.toLowerCase().includes(normalizedQuery) && item?.id,
     );
-    if (!match?.id) return null;
+    if (matches.length === 0) return null;
+
+    const cutoffMs = Date.now() - ONE_HOUR_MS;
+    const upcoming = matches.find((item) => {
+      const rawStart = item.start?.dateTime ?? (item.start?.date ? `${item.start.date}T23:59:59+07:00` : '');
+      const ms = Date.parse(String(rawStart));
+      return !Number.isNaN(ms) && ms >= cutoffMs;
+    });
+    const match = upcoming ?? matches[0];
     return { id: String(match.id), summary: String(match.summary ?? query) };
   }
 

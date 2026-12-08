@@ -28,6 +28,21 @@ function formatWibDateTime(iso: string): string {
   );
 }
 
+function formatUtcDateOnly(iso: string): string {
+  const ms = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00Z` : iso);
+  if (Number.isNaN(ms)) return iso;
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+  }).format(new Date(ms));
+}
+
+function formatCalendarStart(startIso: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(startIso) ? formatUtcDateOnly(startIso) : formatWibDateTime(startIso);
+}
+
 function defaultListRangeWib(nowIsoWib: string): { startIso: string; endIso: string } {
   const datePart = nowIsoWib.slice(0, 10);
   const startMs = Date.parse(`${datePart}T00:00:00+07:00`);
@@ -76,12 +91,16 @@ async function executeAction(
         dueIso: action.dueIso ?? undefined,
       });
       if (action.dueIso) {
-        await calendar.createEvent({
-          summary: `Deadline: ${title}`,
-          startIso: action.dueIso,
-          description: action.notes ?? undefined,
-        });
-        return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah) & pengingat Google Calendar: *${title}* (deadline ${formatWibDateTime(action.dueIso)})`;
+        try {
+          await calendar.createEvent({
+            summary: `Deadline: ${title}`,
+            startIso: action.dueIso,
+            description: action.notes ?? undefined,
+          });
+          return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah) & pengingat Google Calendar: *${title}* (deadline ${formatWibDateTime(action.dueIso)})`;
+        } catch {
+          return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah): *${title}* (deadline ${formatWibDateTime(action.dueIso)}), namun pengingat Google Calendar gagal ditambahkan.`;
+        }
       }
       return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah): *${title}* (tanpa deadline)`;
     }
@@ -110,7 +129,7 @@ async function executeAction(
         } else {
           const lines = events.map((ev) => {
             const loc = ev.location ? ` @ ${ev.location}` : '';
-            return `  - ${ev.summary} (${formatWibDateTime(ev.startIso)}${loc})`;
+            return `  - ${ev.summary} (${formatCalendarStart(ev.startIso)}${loc})`;
           });
           sections.push(`📅 *Jadwal (Google Calendar):*\n${lines.join('\n')}`);
         }
@@ -128,7 +147,7 @@ async function executeAction(
           sections.push('📝 *Daftar Tugas/To-Do (Google Tasks):*\n  (Kosong)');
         } else {
           const lines = openTasks.map((t) => {
-            const due = t.due ? ` — deadline ${formatWibDateTime(t.due)}` : '';
+            const due = t.due ? ` — deadline ${formatUtcDateOnly(t.due)}` : '';
             return `  - [${t.listTitle}] ${t.title}${due}`;
           });
           sections.push(`📝 *Daftar Tugas/To-Do (Google Tasks):*\n${lines.join('\n')}`);

@@ -37,6 +37,26 @@ function isTasksClientLike(value: unknown): value is TasksClientLike {
   return typeof value === 'object' && value !== null && 'tasklists' in value && 'tasks' in value;
 }
 
+const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+/**
+ * Google Tasks stores only the UTC calendar date of `due` (`YYYY-MM-DDT00:00:00.000Z`).
+ * Convert the WIB calendar date directly so 00:00-06:59 WIB deadlines never shift a day earlier.
+ */
+function toGoogleTasksDueRfc3339(dueIso: string): string | undefined {
+  const parsed = Date.parse(dueIso);
+  if (Number.isNaN(parsed)) return undefined;
+  const wibDate = new Date(parsed + WIB_OFFSET_MS);
+  const year = wibDate.getUTCFullYear();
+  const month = pad2(wibDate.getUTCMonth() + 1);
+  const day = pad2(wibDate.getUTCDate());
+  return `${year}-${month}-${day}T00:00:00.000Z`;
+}
+
 /**
  * Creates a Google Tasks service managing the "Tugas Kuliah" and "To-Do" task lists.
  */
@@ -110,9 +130,9 @@ export function createTasksService(authOrClient: Auth.OAuth2Client | TasksClient
         requestBody.notes = input.notes;
       }
       if (input.dueIso) {
-        const parsed = Date.parse(input.dueIso);
-        if (!Number.isNaN(parsed)) {
-          requestBody.due = new Date(parsed).toISOString();
+        const formattedDue = toGoogleTasksDueRfc3339(input.dueIso);
+        if (formattedDue) {
+          requestBody.due = formattedDue;
         }
       }
 

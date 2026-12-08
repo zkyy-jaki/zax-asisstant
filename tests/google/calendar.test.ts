@@ -38,4 +38,28 @@ describe('createCalendarService', () => {
     expect(deleted).toEqual({ summary: 'Rapat Himpunan' });
     expect(del).toHaveBeenCalledWith({ calendarId: 'primary', eventId: 'ev-2' });
   });
+
+  it('prefers upcoming matching event over past events when updating or deleting by title', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-09T12:00:00+07:00'));
+    try {
+      const list = vi.fn().mockResolvedValue({
+        data: {
+          items: [
+            { id: 'ev-past', summary: 'Rapat Mingguan', start: { dateTime: '2026-12-05T10:00:00+07:00' } },
+            { id: 'ev-future', summary: 'Rapat Mingguan', start: { dateTime: '2026-12-10T10:00:00+07:00' } },
+          ],
+        },
+      });
+      const patch = vi.fn().mockResolvedValue({
+        data: { id: 'ev-future', summary: 'Rapat Mingguan', start: { dateTime: '2026-12-10T15:00:00+07:00' } },
+      });
+      const svc = createCalendarService({ events: { insert: vi.fn(), list, patch, delete: vi.fn() } } as any);
+
+      await svc.updateEventByTitle('rapat', '2026-12-10T15:00:00+07:00');
+      expect(patch).toHaveBeenCalledWith(expect.objectContaining({ eventId: 'ev-future' }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

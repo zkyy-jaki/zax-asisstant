@@ -1,10 +1,10 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { parseUserMessage } from '../src/ai/parser';
 import { handleUserMessage } from '../src/bot/orchestrator';
-import { loadConfig } from '../src/config';
+import { type AppConfig, loadConfig } from '../src/config';
 import { createGoogleAuth } from '../src/google/auth';
-import { createCalendarService } from '../src/google/calendar';
-import { createTasksService } from '../src/google/tasks';
+import { type CalendarService, createCalendarService } from '../src/google/calendar';
+import { createTasksService, type TasksService } from '../src/google/tasks';
 import type { IncomingTextMessage } from '../src/types';
 import { sendWhatsAppText } from '../src/whatsapp/client';
 import { createMessageDeduplicator } from '../src/whatsapp/dedup';
@@ -25,8 +25,10 @@ export interface WebhookHandlerDeps {
   deduplicator?: { isDuplicate(messageId: string): boolean };
 }
 
-type WebhookRequestLike = Pick<VercelRequest, 'method' | 'query' | 'headers' | 'body'> & {
+type WebhookRequestLike = Pick<VercelRequest, 'method' | 'query' | 'headers'> & {
+  body?: unknown;
   rawBody?: string | Buffer;
+  on?: (event: string, listener: (...args: any[]) => void) => unknown;
   [Symbol.asyncIterator]?: () => AsyncIterator<Buffer | string>;
 };
 
@@ -47,6 +49,21 @@ function getNowIsoWib(now: Date = new Date()): string {
   return `${year}-${month}-${day}T${hour}:${minute}:${second}+07:00`;
 }
 
+async function readStreamViaEvents(req: WebhookRequestLike): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on?.('data', (chunk: Buffer | string) => {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
+    });
+    req.on?.('end', () => {
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on?.('error', (err: unknown) => {
+      reject(err);
+    });
+  });
+}
+
 async function readRawBody(req: WebhookRequestLike): Promise<string> {
   if (typeof req.rawBody === 'string') {
     return req.rawBody;
@@ -54,20 +71,18 @@ async function readRawBody(req: WebhookRequestLike): Promise<string> {
   if (Buffer.isBuffer(req.rawBody)) {
     return req.rawBody.toString('utf8');
   }
+  if (typeof req.on === 'function') {
+    return readStreamViaEvents(req);
+  }
   if (typeof req[Symbol.asyncIterator] === 'function') {
     const chunks: Buffer[] = [];
     for await (const chunk of req as AsyncIterable<Buffer | string>) {
       chunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
     }
-    if (chunks.length > 0) {
-      return Buffer.concat(chunks).toString('utf8');
-    }
+    return Buffer.concat(chunks).toString('utf8');
   }
   if (typeof req.body === 'string') {
     return req.body;
-  }
-  if (req.body && typeof req.body === 'object') {
-    return JSON.stringify(req.body);
   }
   return '';
 }
@@ -88,7 +103,7 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
       const token = firstQueryValue(req.query?.['hub.verify_token']);
       const challenge = firstQueryValue(req.query?.['hub.challenge']) ?? '';
 
-      if (mode === 'subscribe' && token === deps.verifyToken) {
+      if (mode === 'subscribe' && deps.verifyToken && token === deps.verifyToken) {
         res.status(200).send(challenge);
         return;
       }
@@ -136,15 +151,45 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
 
 const defaultDeduplicator = createMessageDeduplicator();
 
+let cachedRuntime: {
+  key: string;
+  cfg: AppConfig;
+  calendar: CalendarService;
+  tasks: TasksService;
+} | null = null;
+
+function getProductionRuntime(): { cfg: AppConfig; calendar: CalendarService; tasks: TasksService } {
+  const cfg = loadConfig();
+  const key = `${cfg.googleClientId}:${cfg.googleRefreshToken}:${cfg.allowedUserPhone}`;
+  if (!cachedRuntime || cachedRuntime.key !== key) {
+    const auth = createGoogleAuth(cfg);
+    cachedRuntime = {
+      key,
+      cfg,
+      calendar: createCalendarService(auth),
+      tasks: createTasksService(auth),
+    };
+  }
+  return cachedRuntime;
+}
+
 /**
  * Production Vercel serverless entrypoint wired from environment variables.
  */
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
-  const cfg = loadConfig();
-  const auth = createGoogleAuth(cfg);
-  const calendar = createCalendarService(auth);
-  const tasks = createTasksService(auth);
+  if (req.method === 'GET') {
+    const verifyWebhook = createWebhookHandler({
+      verifyToken: process.env.META_VERIFY_TOKEN?.trim() ?? '',
+      appSecret: '',
+      allowedUserPhone: '',
+      onMessage: async () => '',
+      sendReply: async () => {},
+    });
+    await verifyWebhook(req, res);
+    return;
+  }
 
+  const { cfg, calendar, tasks } = getProductionRuntime();
   const webhook = createWebhookHandler({
     verifyToken: cfg.metaVerifyToken,
     appSecret: cfg.metaAppSecret,

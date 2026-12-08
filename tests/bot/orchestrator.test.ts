@@ -111,4 +111,53 @@ describe('handleUserMessage', () => {
     });
     expect(clarifyReply).toBe('Mulai jam berapa?');
   });
+
+  it('formats Google Tasks due dates and all-day calendar events without fabricated 07.00 WIB', async () => {
+    const calendar = {
+      createEvent: vi.fn(),
+      listEvents: vi.fn().mockResolvedValue([{ id: 'e1', summary: 'Libur Kampus', startIso: '2026-12-10' }]),
+      updateEventByTitle: vi.fn(),
+      deleteEventByTitle: vi.fn(),
+    };
+    const tasks = {
+      ensureTaskList: vi.fn(),
+      createTask: vi.fn(),
+      listOpenTasks: vi.fn().mockResolvedValue([{ id: 't1', listTitle: 'Tugas Kuliah', title: '[PBO] ERD', due: '2026-12-10T00:00:00.000Z' }]),
+      completeTaskByTitle: vi.fn(),
+    };
+
+    const reply = await handleUserMessage({
+      text: 'lihat semua',
+      nowIsoWib: '2026-12-09T09:00:00+07:00',
+      deps: { parse: async () => [{ type: 'list_items', target: 'all' }], calendar, tasks },
+    });
+
+    expect(reply).not.toContain('07.00');
+    expect(reply).not.toContain('07:00');
+    expect(reply).toContain('10 Des');
+  });
+
+  it('reports Google Tasks success even if Google Calendar reminder creation fails in add_assignment', async () => {
+    const calendar = {
+      createEvent: vi.fn().mockRejectedValue(new Error('Calendar unavailable')),
+      listEvents: vi.fn(),
+      updateEventByTitle: vi.fn(),
+      deleteEventByTitle: vi.fn(),
+    };
+    const tasks = {
+      ensureTaskList: vi.fn(),
+      createTask: vi.fn().mockResolvedValue({ id: 't1', title: '[PBO] ERD' }),
+      listOpenTasks: vi.fn(),
+      completeTaskByTitle: vi.fn(),
+    };
+
+    const reply = await handleUserMessage({
+      text: 'tugas PBO ERD besok 23.59',
+      nowIsoWib: '2026-12-09T09:00:00+07:00',
+      deps: { parse: async () => [{ type: 'add_assignment', title: 'ERD', course: 'PBO', dueIso: '2026-12-10T23:59:00+07:00' }], calendar, tasks },
+    });
+
+    expect(reply).toContain('Google Tasks');
+    expect(reply).toMatch(/Google Calendar.*gagal|gagal.*Google Calendar/i);
+  });
 });
