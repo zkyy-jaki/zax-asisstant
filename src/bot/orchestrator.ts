@@ -1,0 +1,201 @@
+import type { CalendarService } from '../google/calendar';
+import type { TasksService } from '../google/tasks';
+import type { BotAction } from '../types';
+
+export interface HandleUserMessageParams {
+  text: string;
+  nowIsoWib: string;
+  deps: {
+    parse: (text: string, nowIsoWib: string) => Promise<BotAction[]>;
+    calendar: CalendarService;
+    tasks: TasksService;
+  };
+}
+
+function formatWibDateTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  return (
+    new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date(ms)) + ' WIB'
+  );
+}
+
+function defaultListRangeWib(nowIsoWib: string): { startIso: string; endIso: string } {
+  const datePart = nowIsoWib.slice(0, 10);
+  const startMs = Date.parse(`${datePart}T00:00:00+07:00`);
+  if (Number.isNaN(startMs)) {
+    const now = Date.now();
+    return {
+      startIso: new Date(now).toISOString(),
+      endIso: new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    };
+  }
+  const endMs = startMs + 7 * 24 * 60 * 60 * 1000 - 1000;
+  return {
+    startIso: `${datePart}T00:00:00+07:00`,
+    endIso: new Date(endMs).toISOString(),
+  };
+}
+
+async function executeAction(
+  action: BotAction,
+  nowIsoWib: string,
+  calendar: CalendarService,
+  tasks: TasksService,
+): Promise<string> {
+  switch (action.type) {
+    case 'clarify':
+      return action.question;
+
+    case 'add_schedule': {
+      const created = await calendar.createEvent({
+        summary: action.title,
+        startIso: action.startIso,
+        endIso: action.endIso ?? undefined,
+        location: action.location ?? undefined,
+        description: action.description ?? undefined,
+      });
+      const locText = action.location ? ` di ${action.location}` : '';
+      return `• Jadwal tercatat di Google Calendar: *${created.summary}* (${formatWibDateTime(created.startIso)}${locText})`;
+    }
+
+    case 'add_assignment': {
+      const title = action.course ? `[${action.course}] ${action.title}` : action.title;
+      await tasks.createTask({
+        listTitle: 'Tugas Kuliah',
+        title,
+        notes: action.notes ?? undefined,
+        dueIso: action.dueIso ?? undefined,
+      });
+      if (action.dueIso) {
+        await calendar.createEvent({
+          summary: `Deadline: ${title}`,
+          startIso: action.dueIso,
+          description: action.notes ?? undefined,
+        });
+        return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah) & pengingat Google Calendar: *${title}* (deadline ${formatWibDateTime(action.dueIso)})`;
+      }
+      return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah): *${title}* (tanpa deadline)`;
+    }
+
+    case 'add_todo': {
+      const created = await tasks.createTask({
+        listTitle: 'To-Do',
+        title: action.title,
+        notes: action.notes ?? undefined,
+        dueIso: action.dueIso ?? undefined,
+      });
+      const dueText = action.dueIso ? ` (${formatWibDateTime(action.dueIso)})` : '';
+      return `• To-Do masuk Google Tasks (To-Do): *${created.title}*${dueText}`;
+    }
+
+    case 'list_items': {
+      const sections: string[] = [];
+      const fallbackRange = defaultListRangeWib(nowIsoWib);
+      const startIso = action.startIso || fallbackRange.startIso;
+      const endIso = action.endIso || fallbackRange.endIso;
+
+      if (action.target === 'schedule' || action.target === 'all') {
+        const events = await calendar.listEvents(startIso, endIso);
+        if (events.length === 0) {
+          sections.push('📅 *Jadwal (Google Calendar):*\n  (Kosong)');
+        } else {
+          const lines = events.map((ev) => {
+            const loc = ev.location ? ` @ ${ev.location}` : '';
+            return `  - ${ev.summary} (${formatWibDateTime(ev.startIso)}${loc})`;
+          });
+          sections.push(`📅 *Jadwal (Google Calendar):*\n${lines.join('\n')}`);
+        }
+      }
+
+      if (action.target === 'assignment' || action.target === 'todo' || action.target === 'all') {
+        const listFilter =
+          action.target === 'assignment'
+            ? 'Tugas Kuliah'
+            : action.target === 'todo'
+              ? 'To-Do'
+              : undefined;
+        const openTasks = await tasks.listOpenTasks(listFilter);
+        if (openTasks.length === 0) {
+          sections.push('📝 *Daftar Tugas/To-Do (Google Tasks):*\n  (Kosong)');
+        } else {
+          const lines = openTasks.map((t) => {
+            const due = t.due ? ` — deadline ${formatWibDateTime(t.due)}` : '';
+            return `  - [${t.listTitle}] ${t.title}${due}`;
+          });
+          sections.push(`📝 *Daftar Tugas/To-Do (Google Tasks):*\n${lines.join('\n')}`);
+        }
+      }
+
+      return sections.join('\n\n');
+    }
+
+    case 'complete_item': {
+      const completed = await tasks.completeTaskByTitle(action.query);
+      if (!completed) {
+        return `• Tugas "${action.query}" tidak ditemukan di daftar terbuka Google Tasks.`;
+      }
+      return `• Selesai di Google Tasks (${completed.listTitle}): *${completed.title}*`;
+    }
+
+    case 'update_schedule': {
+      const updated = await calendar.updateEventByTitle(
+        action.query,
+        action.newStartIso,
+        action.newEndIso ?? undefined,
+      );
+      if (!updated) {
+        return `• Jadwal "${action.query}" tidak ditemukan di Google Calendar.`;
+      }
+      return `• Jadwal diperbarui di Google Calendar: *${updated.summary}* (${formatWibDateTime(updated.startIso)})`;
+    }
+
+    case 'delete_schedule': {
+      const deleted = await calendar.deleteEventByTitle(action.query);
+      if (!deleted) {
+        return `• Jadwal "${action.query}" tidak ditemukan di Google Calendar.`;
+      }
+      return `• Jadwal dihapus dari Google Calendar: *${deleted.summary}*`;
+    }
+  }
+}
+
+/**
+ * Orchestrates natural-language parsing, Google Calendar/Tasks mutations, and Indonesian replies.
+ */
+export async function handleUserMessage(params: HandleUserMessageParams): Promise<string> {
+  let actions: BotAction[];
+  try {
+    actions = await params.deps.parse(params.text, params.nowIsoWib);
+  } catch {
+    return 'Maaf, asisten gagal memproses pesan saat ini (gangguan layanan AI/kuota). Coba lagi sebentar ya.';
+  }
+
+  if (actions.length === 0) {
+    return 'Maaf, aku belum menangkap maksud pesannya. Bisa diperjelas lagi?';
+  }
+
+  if (actions.length === 1 && actions[0].type === 'clarify') {
+    return actions[0].question;
+  }
+
+  const lines: string[] = [];
+  for (const action of actions) {
+    try {
+      const line = await executeAction(action, params.nowIsoWib, params.deps.calendar, params.deps.tasks);
+      lines.push(line);
+    } catch {
+      lines.push(`• Maaf, gagal memproses aksi "${action.type}". Silakan coba lagi nanti.`);
+    }
+  }
+
+  return lines.join('\n');
+}
