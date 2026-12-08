@@ -1,0 +1,21 @@
+{
+  "name": "whatsapp-daily-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bot WhatsApp Asisten Harian (Budget Rp 0) dengan Gemini, Google Calendar, dan Google Tasks di Vercel",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "googleapis": "^144.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@vercel/node": "^4.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
