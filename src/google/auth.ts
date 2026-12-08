@@ -1,5 +1,4 @@
-import { google } from 'googleapis';
-import type { OAuth2Client } from 'google-auth-library';
+import { google, type Auth } from 'googleapis';
 import type { AppConfig } from '../config';
 
 /**
@@ -7,7 +6,7 @@ import type { AppConfig } from '../config';
  */
 export function createGoogleAuth(
   config: Pick<AppConfig, 'googleClientId' | 'googleClientSecret' | 'googleRefreshToken'>,
-): OAuth2Client {
+): Auth.OAuth2Client {
   const oauth2Client = new google.auth.OAuth2(
     config.googleClientId,
     config.googleClientSecret,

@@ -1,5 +1,4 @@
-import { google } from 'googleapis';
-import type { OAuth2Client } from 'google-auth-library';
+import { google, type Auth } from 'googleapis';
 
 export interface CalendarEventSummary {
   id: string;
@@ -65,7 +64,7 @@ function isCalendarClientLike(value: unknown): value is CalendarClientLike {
 /**
  * Creates a Google Calendar service targeting the owner's primary calendar in Asia/Jakarta.
  */
-export function createCalendarService(authOrClient: OAuth2Client | CalendarClientLike): CalendarService {
+export function createCalendarService(authOrClient: Auth.OAuth2Client | CalendarClientLike): CalendarService {
   const client: CalendarClientLike = isCalendarClientLike(authOrClient)
     ? authOrClient
     : (google.calendar({ version: 'v3', auth: authOrClient }) as unknown as CalendarClientLike);

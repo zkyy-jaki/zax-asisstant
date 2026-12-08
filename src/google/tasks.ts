@@ -1,5 +1,4 @@
-import { google } from 'googleapis';
-import type { OAuth2Client } from 'google-auth-library';
+import { google, type Auth } from 'googleapis';
 
 export type TaskListTitle = 'Tugas Kuliah' | 'To-Do';
 
@@ -41,7 +40,7 @@ function isTasksClientLike(value: unknown): value is TasksClientLike {
 /**
  * Creates a Google Tasks service managing the "Tugas Kuliah" and "To-Do" task lists.
  */
-export function createTasksService(authOrClient: OAuth2Client | TasksClientLike): TasksService {
+export function createTasksService(authOrClient: Auth.OAuth2Client | TasksClientLike): TasksService {
   const client: TasksClientLike = isTasksClientLike(authOrClient)
     ? authOrClient
     : (google.tasks({ version: 'v1', auth: authOrClient }) as unknown as TasksClientLike);
