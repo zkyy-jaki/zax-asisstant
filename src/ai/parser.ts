@@ -1,7 +1,14 @@
 import { GoogleGenAI } from '@google/genai';
 import type { BotAction } from '../types';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.8-flash';
+
+export function resolveGeminiModel(
+  explicitModel?: string,
+  envModel: string | undefined = process.env.GEMINI_MODEL,
+): string {
+  return explicitModel?.trim() || envModel?.trim() || DEFAULT_MODEL;
+}
 
 const VALID_ACTION_TYPES = new Set<BotAction['type']>([
   'add_schedule',
@@ -94,11 +101,11 @@ function isValidBotAction(item: unknown): item is BotAction {
 }
 
 /**
- * Parses a casual Indonesian message into structured BotAction items via Gemini 2.5 Flash.
+ * Parses a casual Indonesian message into structured BotAction items via Gemini.
  */
 export async function parseUserMessage(params: ParseUserMessageParams): Promise<BotAction[]> {
   const prompt = buildParserPrompt(params.text, params.nowIsoWib);
-  const model = params.model ?? DEFAULT_MODEL;
+  const model = resolveGeminiModel(params.model);
 
   const rawJson = params.generateJson
     ? await params.generateJson(prompt)

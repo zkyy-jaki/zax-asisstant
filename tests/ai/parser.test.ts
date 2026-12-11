@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { parseUserMessage } from '../../src/ai/parser';
+import { parseUserMessage, resolveGeminiModel } from '../../src/ai/parser';
 
 describe('parseUserMessage', () => {
   it('parses multi-item Indonesian message into structured BotAction array', async () => {
@@ -64,5 +64,12 @@ describe('parseUserMessage', () => {
     });
     expect(actions).toHaveLength(1);
     expect(actions[0].type).toBe('clarify');
+  });
+
+  it('resolves Gemini model with default gemini-3.8-flash, env override, and explicit override', () => {
+    expect(resolveGeminiModel(undefined, undefined)).toBe('gemini-3.8-flash');
+    expect(resolveGeminiModel(undefined, '   ')).toBe('gemini-3.8-flash');
+    expect(resolveGeminiModel(undefined, 'gemini-2.5-pro')).toBe('gemini-2.5-pro');
+    expect(resolveGeminiModel('gemini-custom', 'gemini-2.5-pro')).toBe('gemini-custom');
   });
 });
