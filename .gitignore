@@ -1,6 +1,19 @@
-node_modules/
+# Environment variables (keep .env.example committed)
 .env
+.env.local
+.env.*.local
 .env.*
 !.env.example
-.vercel/
+
+# Dependencies & build/deploy artifacts
+node_modules/
 dist/
+.vercel/
+coverage/
+*.tsbuildinfo
+
+# Logs & OS/editor files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

@@ -2,35 +2,63 @@ import { describe, it, expect, vi } from 'vitest';
 import { sendWhatsAppText } from '../../src/whatsapp/client';
 
 describe('sendWhatsAppText', () => {
-  it('posts JSON payload to Meta Graph API v21.0 with Bearer token', async () => {
-    const mockFetch = vi.fn().mockResolvedValue({ ok: true, status: 200, text: async () => '{}' });
+  it('posts JSON payload to Fonnte /send with raw Authorization token (no Bearer prefix)', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ status: true, id: ['123'] }),
+    });
+
     await sendWhatsAppText({
-      phoneNumberId: '100200300',
-      accessToken: 'perm-token',
+      fonnteToken: 'fonnte-token-123',
       to: '6287712345678',
       body: 'Tercatat!',
       fetchImpl: mockFetch as unknown as typeof fetch,
     });
+
     expect(mockFetch).toHaveBeenCalledWith(
-      'https://graph.facebook.com/v21.0/100200300/messages',
+      'https://api.fonnte.com/send',
       expect.objectContaining({
         method: 'POST',
-        headers: expect.objectContaining({ Authorization: 'Bearer perm-token', 'Content-Type': 'application/json' }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'fonnte-token-123',
+        },
       }),
     );
+
     const bodyArg = JSON.parse(mockFetch.mock.calls[0][1].body as string);
     expect(bodyArg).toEqual({
-      messaging_product: 'whatsapp',
-      to: '6287712345678',
-      type: 'text',
-      text: { body: 'Tercatat!' },
+      target: '6287712345678',
+      message: 'Tercatat!',
     });
   });
 
-  it('throws on non-2xx response from Meta API', async () => {
-    const mockFetch = vi.fn().mockResolvedValue({ ok: false, status: 400, text: async () => 'bad request' });
+  it('throws on non-2xx HTTP response from Fonnte API', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({ ok: false, status: 401, text: async () => 'unauthorized' });
     await expect(
-      sendWhatsAppText({ phoneNumberId: '1', accessToken: 't', to: '628', body: 'hi', fetchImpl: mockFetch as unknown as typeof fetch }),
-    ).rejects.toThrow(/400/);
+      sendWhatsAppText({
+        fonnteToken: 'bad-token',
+        to: '6287712345678',
+        body: 'hi',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/401/);
+  });
+
+  it('throws when Fonnte returns HTTP 200 with { status: false, reason }', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ status: false, reason: 'invalid token' }),
+    });
+    await expect(
+      sendWhatsAppText({
+        fonnteToken: 'bad-token',
+        to: '6287712345678',
+        body: 'hi',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/invalid token/);
   });
 });

@@ -1,34 +1,50 @@
 export interface SendWhatsAppTextParams {
-  phoneNumberId: string;
-  accessToken: string;
+  fonnteToken: string;
   to: string;
   body: string;
   fetchImpl?: typeof fetch;
 }
 
+interface FonnteSendResponse {
+  status?: boolean;
+  reason?: string;
+}
+
 /**
- * Sends a plain-text WhatsApp reply via Meta Graph API v21.0.
+ * Sends a plain-text WhatsApp reply via Fonnte API (https://api.fonnte.com/send).
  */
 export async function sendWhatsAppText(params: SendWhatsAppTextParams): Promise<void> {
   const fetchFn = params.fetchImpl ?? fetch;
-  const url = `https://graph.facebook.com/v21.0/${params.phoneNumberId}/messages`;
+  const url = 'https://api.fonnte.com/send';
 
   const response = await fetchFn(url, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${params.accessToken}`,
       'Content-Type': 'application/json',
+      Authorization: params.fonnteToken,
     },
     body: JSON.stringify({
-      messaging_product: 'whatsapp',
-      to: params.to,
-      type: 'text',
-      text: { body: params.body },
+      target: params.to,
+      message: params.body,
     }),
   });
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => '');
-    throw new Error(`Meta WhatsApp API error (${response.status}): ${errorText}`);
+    throw new Error(`Fonnte API error (${response.status}): ${errorText}`);
+  }
+
+  const rawText = await response.text().catch(() => '');
+  if (rawText) {
+    let parsed: FonnteSendResponse | null = null;
+    try {
+      parsed = JSON.parse(rawText) as FonnteSendResponse;
+    } catch {
+      // Non-JSON 2xx response is treated as success
+    }
+    if (parsed && parsed.status === false) {
+      const reason = typeof parsed.reason === 'string' && parsed.reason ? parsed.reason : 'Unknown error';
+      throw new Error(`Fonnte API error: ${reason}`);
+    }
   }
 }
