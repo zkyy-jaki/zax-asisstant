@@ -54,6 +54,14 @@ export type BotAction =
       query: string;
     }
   | {
+      type: 'add_note';
+      title: string;
+      notes?: string | null;
+    }
+  | {
+      type: 'list_notes';
+    }
+  | {
       type: 'clarify';
       question: string;
     };

@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import type { BotAction } from '../types';
 
-const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 
 export function resolveGeminiModel(
   explicitModel?: string,
@@ -18,6 +18,8 @@ const VALID_ACTION_TYPES = new Set<BotAction['type']>([
   'complete_item',
   'update_schedule',
   'delete_schedule',
+  'add_note',
+  'list_notes',
   'clarify',
 ]);
 
@@ -34,7 +36,7 @@ export interface ParseUserMessageParams {
  */
 export function buildParserPrompt(text: string, nowIsoWib: string): string {
   return [
-    'Kamu adalah asisten pribadi mahasiswa yang mengubah pesan bahasa Indonesia santai menjadi JSON terstruktur.',
+    'Kamu adalah asisten pribadi Gen Z yang santai, akrab, to-the-point, dan nggak kaku (seperti ngobrol sama teman/asisten pribadi, tanpa alay berlebihan). Tugasmu mengubah pesan bahasa Indonesia santai menjadi JSON terstruktur.',
     `Waktu lokal sekarang (Asia/Jakarta, WIB, UTC+7): ${nowIsoWib}`,
     '',
     'Keluarkan HANYA objek JSON dengan format: { "actions": [ ... ] }.',
@@ -44,7 +46,7 @@ export function buildParserPrompt(text: string, nowIsoWib: string): string {
     'Aturan wajib:',
     '1. add_schedule: { "type": "add_schedule", "title": string, "startIso": string, "endIso"?: string|null, "location"?: string|null, "description"?: string|null }',
     '   - Jika jam selesai tidak disebut, isi endIso = startIso + 1 jam.',
-    '   - Jika jadwal/kegiatan TIDAK menyebut jam sama sekali, JANGAN menebak jam acak; gunakan aksi "clarify" dengan pertanyaan singkat berbahasa Indonesia.',
+    '   - Jika jadwal/kegiatan TIDAK menyebut jam sama sekali, JANGAN menebak jam acak; gunakan aksi "clarify" dengan pertanyaan santai ala Gen Z (contoh: "Besok rapatnya mulai jam berapa nih bos? Biar sekalian gue masukin Calendar.").',
     '2. add_assignment: { "type": "add_assignment", "title": string, "course"?: string|null, "dueIso"?: string|null, "notes"?: string|null }',
     '   - Untuk tugas kuliah. Jika deadline tidak disebut, tetap buat add_assignment dengan dueIso: null.',
     '   - Jika hanya tanggal deadline tanpa jam, gunakan 23:59:00+07:00.',
@@ -53,7 +55,14 @@ export function buildParserPrompt(text: string, nowIsoWib: string): string {
     '5. complete_item: { "type": "complete_item", "query": string }',
     '6. update_schedule: { "type": "update_schedule", "query": string, "newStartIso": string, "newEndIso"?: string|null }',
     '7. delete_schedule: { "type": "delete_schedule", "query": string }',
-    '8. clarify: { "type": "clarify", "question": string }',
+    '8. add_note: { "type": "add_note", "title": string, "notes"?: string|null }',
+    '   - Untuk brain dump, catatan spontan, rangkuman hasil interview, link referensi, atau info penting yang BUKAN jadwal dan BUKAN tugas. Gunakan title singkat dan taruh detail panjangnya di field notes.',
+    '9. list_notes: { "type": "list_notes" }',
+    '   - Untuk melihat daftar catatan / brain dump yang tersimpan.',
+    '10. clarify: { "type": "clarify", "question": string }',
+    '   - Jika user mengirim sapaan, pancingan, atau pesan yang tidak jelas maksudnya (misal: "p", "bang", "woi", "tes", "halo", atau teks random yang bukan tugas/jadwal/to-do/catatan), kembalikan aksi "clarify" dengan gaya santai ala Gen Z, misalnya variasi seperti:',
+    '     * "Hadir bos, mau nyatet tugas, jadwal, atau to-do apa nih?"',
+    '     * "Kenapa nih bos? Spill aja tugas atau jadwalnya, biar langsung gue catet."',
     '',
     `Pesan pengguna: ${JSON.stringify(text)}`,
   ].join('\n');
@@ -85,7 +94,10 @@ function isValidBotAction(item: unknown): item is BotAction {
       return isNonEmptyString(candidate.title) && isIsoDateTimeWithTime(candidate.startIso);
     case 'add_assignment':
     case 'add_todo':
+    case 'add_note':
       return isNonEmptyString(candidate.title);
+    case 'list_notes':
+      return true;
     case 'list_items':
       return ['schedule', 'assignment', 'todo', 'all'].includes(String(candidate.target));
     case 'complete_item':
@@ -106,20 +118,27 @@ function isValidBotAction(item: unknown): item is BotAction {
 export async function parseUserMessage(params: ParseUserMessageParams): Promise<BotAction[]> {
   const prompt = buildParserPrompt(params.text, params.nowIsoWib);
   const model = resolveGeminiModel(params.model);
+  const startedAt = Date.now();
+  console.log('[GEMINI_START]', { model });
 
-  const rawJson = params.generateJson
-    ? await params.generateJson(prompt)
-    : await (async () => {
-        const ai = new GoogleGenAI({ apiKey: params.apiKey });
-        const response = await ai.models.generateContent({
-          model,
-          contents: prompt,
-          config: {
-            responseMimeType: 'application/json',
-          },
-        });
-        return response.text ?? '';
-      })();
+  const rawJson = await (async () => {
+    try {
+      if (params.generateJson) {
+        return await params.generateJson(prompt);
+      }
+      const ai = new GoogleGenAI({ apiKey: params.apiKey });
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+        },
+      });
+      return response.text ?? '';
+    } finally {
+      console.log('[GEMINI_DONE]', { model, durationMs: Date.now() - startedAt });
+    }
+  })();
 
   try {
     const parsed = JSON.parse(stripJsonFences(rawJson)) as { actions?: unknown };
@@ -136,7 +155,7 @@ export async function parseUserMessage(params: ParseUserMessageParams): Promise<
   return [
     {
       type: 'clarify',
-      question: 'Maaf, aku belum menangkap detailnya. Bisa tulis ulang jadwal atau tugasnya lebih jelas?',
+      question: 'Bentar bos, gue masih agak nge-blank sama maksudnya. Spill ulang jadwal, tugas, atau catatannya lebih jelas dong!',
     },
   ];
 }

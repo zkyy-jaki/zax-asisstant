@@ -1,11 +1,12 @@
 import { google, type Auth } from 'googleapis';
 
-export type TaskListTitle = 'Tugas Kuliah' | 'To-Do';
+export type TaskListTitle = 'Tugas Kuliah' | 'To-Do' | 'Catatan';
 
 export interface OpenTaskItem {
   id: string;
   listTitle: string;
   title: string;
+  notes?: string | null;
   due?: string | null;
 }
 
@@ -74,7 +75,7 @@ export function createTasksService(authOrClient: Auth.OAuth2Client | TasksClient
     const listed = await client.tasklists.list({ maxResults: 100 });
     const items = listed.data.items ?? [];
     for (const item of items) {
-      if (item?.title === 'Tugas Kuliah' || item?.title === 'To-Do') {
+      if (item?.title === 'Tugas Kuliah' || item?.title === 'To-Do' || item?.title === 'Catatan') {
         if (item.id) {
           listIdCache.set(item.title, String(item.id));
         }
@@ -110,6 +111,7 @@ export function createTasksService(authOrClient: Auth.OAuth2Client | TasksClient
           id: String(item.id),
           listTitle: currentList,
           title: String(item.title ?? '(Tanpa judul)'),
+          notes: typeof item.notes === 'string' ? item.notes : null,
           due: typeof item.due === 'string' ? item.due : null,
         });
       }

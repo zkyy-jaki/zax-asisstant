@@ -160,4 +160,48 @@ describe('handleUserMessage', () => {
     expect(reply).toContain('Google Tasks');
     expect(reply).toMatch(/Google Calendar.*gagal|gagal.*Google Calendar/i);
   });
+
+  it('handles add_note and list_notes for brain dump into "Catatan" list', async () => {
+    const calendar = { createEvent: vi.fn(), listEvents: vi.fn(), updateEventByTitle: vi.fn(), deleteEventByTitle: vi.fn() };
+    const tasks = {
+      ensureTaskList: vi.fn(),
+      createTask: vi.fn().mockResolvedValue({ id: 'n1', title: 'Rangkuman Interview' }),
+      listOpenTasks: vi.fn().mockResolvedValue([
+        { id: 'n1', listTitle: 'Catatan', title: 'Rangkuman Interview', notes: 'User ramah, fokus React' },
+      ]),
+      completeTaskByTitle: vi.fn(),
+    };
+
+    const addReply = await handleUserMessage({
+      text: 'catat rangkuman interview: user ramah, fokus React',
+      nowIsoWib: '2026-12-09T09:00:00+07:00',
+      deps: {
+        parse: async () => [{ type: 'add_note', title: 'Rangkuman Interview', notes: 'User ramah, fokus React' }],
+        calendar,
+        tasks,
+      },
+    });
+
+    expect(tasks.createTask).toHaveBeenCalledWith({
+      listTitle: 'Catatan',
+      title: 'Rangkuman Interview',
+      notes: 'User ramah, fokus React',
+    });
+    expect(addReply).toContain('Catatan');
+    expect(addReply).toContain('Rangkuman Interview');
+
+    const listReply = await handleUserMessage({
+      text: 'liat catatan aku',
+      nowIsoWib: '2026-12-09T09:00:00+07:00',
+      deps: {
+        parse: async () => [{ type: 'list_notes' }],
+        calendar,
+        tasks,
+      },
+    });
+
+    expect(tasks.listOpenTasks).toHaveBeenCalledWith('Catatan');
+    expect(listReply).toContain('Rangkuman Interview');
+    expect(listReply).toContain('User ramah, fokus React');
+  });
 });

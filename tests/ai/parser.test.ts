@@ -66,10 +66,33 @@ describe('parseUserMessage', () => {
     expect(actions[0].type).toBe('clarify');
   });
 
-  it('resolves Gemini model with default gemini-3.8-flash, env override, and explicit override', () => {
-    expect(resolveGeminiModel(undefined, undefined)).toBe('gemini-3.8-flash');
-    expect(resolveGeminiModel(undefined, '   ')).toBe('gemini-3.8-flash');
+  it('resolves Gemini model with default gemini-3.5-flash-lite, env override, and explicit override', () => {
+    expect(resolveGeminiModel(undefined, undefined)).toBe('gemini-3.5-flash-lite');
+    expect(resolveGeminiModel(undefined, '   ')).toBe('gemini-3.5-flash-lite');
     expect(resolveGeminiModel(undefined, 'gemini-2.5-pro')).toBe('gemini-2.5-pro');
     expect(resolveGeminiModel('gemini-custom', 'gemini-2.5-pro')).toBe('gemini-custom');
+  });
+
+  it('parses add_note and list_notes actions for brain dump feature', async () => {
+    const generateJson = vi.fn().mockResolvedValue(
+      JSON.stringify({
+        actions: [
+          { type: 'add_note', title: 'Hasil Interview HR', notes: 'Gaji nego 8jt, WFO 3x' },
+          { type: 'list_notes' },
+        ],
+      }),
+    );
+
+    const actions = await parseUserMessage({
+      text: 'catat hasil interview hr gaji nego 8jt wfo 3x, sama liat catatan',
+      nowIsoWib: '2026-12-09T09:00:00+07:00',
+      apiKey: 'test-key',
+      generateJson,
+    });
+
+    expect(actions).toEqual([
+      { type: 'add_note', title: 'Hasil Interview HR', notes: 'Gaji nego 8jt, WFO 3x' },
+      { type: 'list_notes' },
+    ]);
   });
 });

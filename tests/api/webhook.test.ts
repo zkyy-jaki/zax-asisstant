@@ -124,16 +124,33 @@ describe('webhook handler', () => {
     expect(sendReply).toHaveBeenCalledWith('628123', 'Tercatat!');
   });
 
-  it('returns 400 on invalid JSON string body and 405 on unsupported method', async () => {
+  it('always returns 200 OK on invalid JSON or internal timeout/error to prevent Fonnte retry storm, and 405 on unsupported method', async () => {
     const webhook = createWebhookHandler({
       allowedUserPhone: '628123',
       onMessage: vi.fn(),
       sendReply: vi.fn(),
     });
 
-    const res400 = { status: vi.fn().mockReturnThis(), send: vi.fn() };
-    await webhook({ method: 'POST', query: {}, body: '{invalid' } as any, res400 as any);
-    expect(res400.status).toHaveBeenCalledWith(400);
+    const resInvalidJson = { status: vi.fn().mockReturnThis(), send: vi.fn() };
+    await webhook({ method: 'POST', query: {}, body: '{invalid' } as any, resInvalidJson as any);
+    expect(resInvalidJson.status).toHaveBeenCalledWith(200);
+
+    const slowWebhook = createWebhookHandler({
+      allowedUserPhone: '628123',
+      timeoutMs: 20,
+      onMessage: () => new Promise((resolve) => setTimeout(() => resolve('late'), 200)),
+      sendReply: vi.fn(),
+    });
+    const resTimeout = { status: vi.fn().mockReturnThis(), send: vi.fn() };
+    await slowWebhook(
+      {
+        method: 'POST',
+        query: {},
+        body: { sender: '628123', message: 'cek jadwal', timestamp: '1700000005' },
+      } as any,
+      resTimeout as any,
+    );
+    expect(resTimeout.status).toHaveBeenCalledWith(200);
 
     const res405 = { status: vi.fn().mockReturnThis(), send: vi.fn() };
     await webhook({ method: 'PUT', query: {} } as any, res405 as any);

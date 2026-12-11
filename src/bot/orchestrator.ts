@@ -79,7 +79,7 @@ async function executeAction(
         description: action.description ?? undefined,
       });
       const locText = action.location ? ` di ${action.location}` : '';
-      return `• Jadwal tercatat di Google Calendar: *${created.summary}* (${formatWibDateTime(created.startIso)}${locText})`;
+      return `• Sip, jadwal udah masuk Google Calendar: *${created.summary}* (${formatWibDateTime(created.startIso)}${locText})`;
     }
 
     case 'add_assignment': {
@@ -97,13 +97,13 @@ async function executeAction(
             startIso: action.dueIso,
             description: action.notes ?? undefined,
           });
-          return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah) & pengingat Google Calendar: *${title}* (deadline ${formatWibDateTime(action.dueIso)})`;
+          return `• Beres! Tugas kuliah masuk Google Tasks (Tugas Kuliah) & pengingat Google Calendar: *${title}* (deadline ${formatWibDateTime(action.dueIso)})`;
         } catch (error) {
           console.error('[BOT_ERROR]', error);
-          return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah): *${title}* (deadline ${formatWibDateTime(action.dueIso)}), namun pengingat Google Calendar gagal ditambahkan.`;
+          return `• Tugas kuliah udah masuk Google Tasks (Tugas Kuliah): *${title}* (deadline ${formatWibDateTime(action.dueIso)}), tapi pengingat Google Calendar lagi gagal ditambahin nih.`;
         }
       }
-      return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah): *${title}* (tanpa deadline)`;
+      return `• Sip, tugas kuliah masuk Google Tasks (Tugas Kuliah): *${title}* (tanpa deadline)`;
     }
 
     case 'add_todo': {
@@ -114,7 +114,7 @@ async function executeAction(
         dueIso: action.dueIso ?? undefined,
       });
       const dueText = action.dueIso ? ` (${formatWibDateTime(action.dueIso)})` : '';
-      return `• To-Do masuk Google Tasks (To-Do): *${created.title}*${dueText}`;
+      return `• Masuk! To-Do tercatat di Google Tasks (To-Do): *${created.title}*${dueText}`;
     }
 
     case 'list_items': {
@@ -126,7 +126,7 @@ async function executeAction(
       if (action.target === 'schedule' || action.target === 'all') {
         const events = await calendar.listEvents(startIso, endIso);
         if (events.length === 0) {
-          sections.push('📅 *Jadwal (Google Calendar):*\n  (Kosong)');
+          sections.push('📅 *Jadwal (Google Calendar):*\n  (Masih kosong nih, santai dulu)');
         } else {
           const lines = events.map((ev) => {
             const loc = ev.location ? ` @ ${ev.location}` : '';
@@ -145,7 +145,7 @@ async function executeAction(
               : undefined;
         const openTasks = await tasks.listOpenTasks(listFilter);
         if (openTasks.length === 0) {
-          sections.push('📝 *Daftar Tugas/To-Do (Google Tasks):*\n  (Kosong)');
+          sections.push('📝 *Daftar Tugas/To-Do (Google Tasks):*\n  (Kosong melompong, aman!)');
         } else {
           const lines = openTasks.map((t) => {
             const due = t.due ? ` — deadline ${formatUtcDateOnly(t.due)}` : '';
@@ -161,9 +161,9 @@ async function executeAction(
     case 'complete_item': {
       const completed = await tasks.completeTaskByTitle(action.query);
       if (!completed) {
-        return `• Tugas "${action.query}" tidak ditemukan di daftar terbuka Google Tasks.`;
+        return `• Hmm, tugas "${action.query}" nggak ketemu di daftar terbuka Google Tasks nih.`;
       }
-      return `• Selesai di Google Tasks (${completed.listTitle}): *${completed.title}*`;
+      return `• Mantap! Selesai di Google Tasks (${completed.listTitle}): *${completed.title}* ✅`;
     }
 
     case 'update_schedule': {
@@ -173,17 +173,35 @@ async function executeAction(
         action.newEndIso ?? undefined,
       );
       if (!updated) {
-        return `• Jadwal "${action.query}" tidak ditemukan di Google Calendar.`;
+        return `• Jadwal "${action.query}" nggak ketemu di Google Calendar nih.`;
       }
-      return `• Jadwal diperbarui di Google Calendar: *${updated.summary}* (${formatWibDateTime(updated.startIso)})`;
+      return `• Sip, jadwal udah diperbarui di Google Calendar: *${updated.summary}* (${formatWibDateTime(updated.startIso)})`;
     }
 
     case 'delete_schedule': {
       const deleted = await calendar.deleteEventByTitle(action.query);
       if (!deleted) {
-        return `• Jadwal "${action.query}" tidak ditemukan di Google Calendar.`;
+        return `• Jadwal "${action.query}" nggak ketemu di Google Calendar nih.`;
       }
-      return `• Jadwal dihapus dari Google Calendar: *${deleted.summary}*`;
+      return `• Beres, jadwal udah dihapus dari Google Calendar: *${deleted.summary}*`;
+    }
+
+    case 'add_note': {
+      const created = await tasks.createTask({
+        listTitle: 'Catatan',
+        title: action.title,
+        notes: action.notes ?? undefined,
+      });
+      return `• Aman, catatan udah masuk ke *Catatan* Google Tasks: *${created.title}* 📝`;
+    }
+
+    case 'list_notes': {
+      const notes = await tasks.listOpenTasks('Catatan');
+      if (notes.length === 0) {
+        return '🗒️ *Catatan (Brain Dump):*\n  Belum ada catatan nih, langsung spill aja kalau ada ide atau info penting!';
+      }
+      const lines = notes.map((n) => (n.notes ? `  - *${n.title}*\n    _${n.notes}_` : `  - ${n.title}`));
+      return `🗒️ *Catatan (Brain Dump):*\n${lines.join('\n')}`;
     }
   }
 }
@@ -197,11 +215,11 @@ export async function handleUserMessage(params: HandleUserMessageParams): Promis
     actions = await params.deps.parse(params.text, params.nowIsoWib);
   } catch (error) {
     console.error('[BOT_ERROR]', error);
-    return 'Maaf, asisten gagal memproses pesan saat ini (gangguan layanan AI/kuota). Coba lagi sebentar ya.';
+    return 'Waduh, asisten lagi ngadat bentar nih (gangguan AI/kuota). Coba lagi sebentar ya!';
   }
 
   if (actions.length === 0) {
-    return 'Maaf, aku belum menangkap maksud pesannya. Bisa diperjelas lagi?';
+    return 'Belum nangkep maksudnya nih bos. Spill lebih jelas dong, mau nyatet jadwal, tugas, atau catatan?';
   }
 
   if (actions.length === 1 && actions[0].type === 'clarify') {
@@ -210,12 +228,20 @@ export async function handleUserMessage(params: HandleUserMessageParams): Promis
 
   const lines: string[] = [];
   for (const action of actions) {
+    const startedAt = Date.now();
+    if (action.type !== 'clarify') {
+      console.log('[GOOGLE_API_START]', { action: action.type });
+    }
     try {
       const line = await executeAction(action, params.nowIsoWib, params.deps.calendar, params.deps.tasks);
       lines.push(line);
     } catch (error) {
       console.error('[BOT_ERROR]', error);
-      lines.push(`• Maaf, gagal memproses aksi "${action.type}". Silakan coba lagi nanti.`);
+      lines.push(`• Waduh, aksi "${action.type}" lagi gagal diproses nih. Coba lagi bentar ya!`);
+    } finally {
+      if (action.type !== 'clarify') {
+        console.log('[GOOGLE_API_DONE]', { action: action.type, durationMs: Date.now() - startedAt });
+      }
     }
   }
 

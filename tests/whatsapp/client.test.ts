@@ -24,6 +24,7 @@ describe('sendWhatsAppText', () => {
           'Content-Type': 'application/json',
           Authorization: 'fonnte-token-123',
         },
+        signal: expect.any(AbortSignal),
       }),
     );
 

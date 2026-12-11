@@ -10,12 +10,15 @@ import { sendWhatsAppText } from '../src/whatsapp/client';
 import { createMessageDeduplicator } from '../src/whatsapp/dedup';
 import { extractAllowedTextMessage, verifyWebhookSecret } from '../src/whatsapp/security';
 
+const DEFAULT_PROCESSING_TIMEOUT_MS = 20_000;
+
 export interface WebhookHandlerDeps {
   webhookSecret?: string;
   allowedUserPhone: string;
   onMessage: (message: IncomingTextMessage) => Promise<string>;
   sendReply: (to: string, body: string) => Promise<void>;
   deduplicator?: { isDuplicate(messageId: string): boolean };
+  timeoutMs?: number;
 }
 
 type WebhookRequestLike = Pick<VercelRequest, 'method' | 'query' | 'headers'> & {
@@ -62,11 +65,30 @@ function parseRequestBody(body: unknown): { ok: true; payload: unknown } | { ok:
   return { ok: false };
 }
 
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`Webhook processing timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 /**
  * Creates the Vercel HTTP handler for Fonnte health check (GET) and WhatsApp message processing (POST).
  */
 export function createWebhookHandler(deps: WebhookHandlerDeps) {
   const deduplicator = deps.deduplicator ?? createMessageDeduplicator();
+  const timeoutMs = deps.timeoutMs ?? DEFAULT_PROCESSING_TIMEOUT_MS;
 
   return async function webhookHandler(req: WebhookRequestLike, res: WebhookResponseLike): Promise<void> {
     if (req.method === 'GET') {
@@ -91,23 +113,30 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
       return;
     }
 
-    const parsed = parseRequestBody(req.body);
-    if (!parsed.ok) {
-      res.status(400).send('Invalid JSON');
-      return;
-    }
-
-    const message = extractAllowedTextMessage(parsed.payload, deps.allowedUserPhone);
-    if (!message || deduplicator.isDuplicate(message.messageId)) {
-      res.status(200).send('OK');
-      return;
-    }
-
     try {
-      const reply = await deps.onMessage(message);
-      await deps.sendReply(message.from, reply);
+      const parsed = parseRequestBody(req.body);
+      if (!parsed.ok) {
+        res.status(200).send('OK');
+        return;
+      }
+
+      const message = extractAllowedTextMessage(parsed.payload, deps.allowedUserPhone);
+      if (!message || deduplicator.isDuplicate(message.messageId)) {
+        res.status(200).send('OK');
+        return;
+      }
+
+      const startedAt = Date.now();
+      await withTimeout(
+        (async () => {
+          const reply = await deps.onMessage(message);
+          await deps.sendReply(message.from, reply);
+        })(),
+        timeoutMs,
+      );
+      console.log('[WEBHOOK_DONE]', { durationMs: Date.now() - startedAt });
     } catch (error) {
-      console.error('Webhook processing error:', error);
+      console.error('[WEBHOOK_ERROR]', error);
     }
 
     res.status(200).send('OK');
@@ -152,33 +181,38 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     return;
   }
 
-  const { cfg, calendar, tasks } = getProductionRuntime();
-  const webhook = createWebhookHandler({
-    webhookSecret: cfg.webhookSecret,
-    allowedUserPhone: cfg.allowedUserPhone,
-    deduplicator: defaultDeduplicator,
-    onMessage: (msg) =>
-      handleUserMessage({
-        text: msg.text,
-        nowIsoWib: getNowIsoWib(),
-        deps: {
-          parse: (text, nowIsoWib) =>
-            parseUserMessage({
-              text,
-              nowIsoWib,
-              apiKey: cfg.geminiApiKey,
-            }),
-          calendar,
-          tasks,
-        },
-      }),
-    sendReply: (to, body) =>
-      sendWhatsAppText({
-        fonnteToken: cfg.fonnteToken,
-        to,
-        body,
-      }),
-  });
+  try {
+    const { cfg, calendar, tasks } = getProductionRuntime();
+    const webhook = createWebhookHandler({
+      webhookSecret: cfg.webhookSecret,
+      allowedUserPhone: cfg.allowedUserPhone,
+      deduplicator: defaultDeduplicator,
+      onMessage: (msg) =>
+        handleUserMessage({
+          text: msg.text,
+          nowIsoWib: getNowIsoWib(),
+          deps: {
+            parse: (text, nowIsoWib) =>
+              parseUserMessage({
+                text,
+                nowIsoWib,
+                apiKey: cfg.geminiApiKey,
+              }),
+            calendar,
+            tasks,
+          },
+        }),
+      sendReply: (to, body) =>
+        sendWhatsAppText({
+          fonnteToken: cfg.fonnteToken,
+          to,
+          body,
+        }),
+    });
 
-  await webhook(req, res);
+    await webhook(req, res);
+  } catch (error) {
+    console.error('[WEBHOOK_FATAL]', error);
+    res.status(200).send('OK');
+  }
 }

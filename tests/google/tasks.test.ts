@@ -64,4 +64,28 @@ describe('createTasksService', () => {
       },
     });
   });
+
+  it('supports "Catatan" list for brain dump notes with notes detail', async () => {
+    const listTasklists = vi.fn().mockResolvedValue({ data: { items: [] } });
+    const insertTasklist = vi.fn().mockResolvedValue({ data: { id: 'tl-catatan', title: 'Catatan' } });
+    const insertTask = vi.fn().mockResolvedValue({ data: { id: 'n-1', title: 'Link Referensi' } });
+    const listTasks = vi.fn().mockResolvedValue({
+      data: {
+        items: [{ id: 'n-1', title: 'Link Referensi', notes: 'https://example.com', status: 'needsAction' }],
+      },
+    });
+
+    const svc = createTasksService({
+      tasklists: { list: listTasklists, insert: insertTasklist },
+      tasks: { insert: insertTask, list: listTasks, patch: vi.fn() },
+    } as any);
+
+    await svc.createTask({ listTitle: 'Catatan', title: 'Link Referensi', notes: 'https://example.com' });
+    expect(insertTasklist).toHaveBeenCalledWith({ requestBody: { title: 'Catatan' } });
+
+    const notes = await svc.listOpenTasks('Catatan');
+    expect(notes).toEqual([
+      { id: 'n-1', listTitle: 'Catatan', title: 'Link Referensi', notes: 'https://example.com', due: null },
+    ]);
+  });
 });
