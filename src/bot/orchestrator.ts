@@ -98,7 +98,8 @@ async function executeAction(
             description: action.notes ?? undefined,
           });
           return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah) & pengingat Google Calendar: *${title}* (deadline ${formatWibDateTime(action.dueIso)})`;
-        } catch {
+        } catch (error) {
+          console.error('[BOT_ERROR]', error);
           return `• Tugas kuliah masuk Google Tasks (Tugas Kuliah): *${title}* (deadline ${formatWibDateTime(action.dueIso)}), namun pengingat Google Calendar gagal ditambahkan.`;
         }
       }
@@ -194,7 +195,8 @@ export async function handleUserMessage(params: HandleUserMessageParams): Promis
   let actions: BotAction[];
   try {
     actions = await params.deps.parse(params.text, params.nowIsoWib);
-  } catch {
+  } catch (error) {
+    console.error('[BOT_ERROR]', error);
     return 'Maaf, asisten gagal memproses pesan saat ini (gangguan layanan AI/kuota). Coba lagi sebentar ya.';
   }
 
@@ -211,7 +213,8 @@ export async function handleUserMessage(params: HandleUserMessageParams): Promis
     try {
       const line = await executeAction(action, params.nowIsoWib, params.deps.calendar, params.deps.tasks);
       lines.push(line);
-    } catch {
+    } catch (error) {
+      console.error('[BOT_ERROR]', error);
       lines.push(`• Maaf, gagal memproses aksi "${action.type}". Silakan coba lagi nanti.`);
     }
   }
